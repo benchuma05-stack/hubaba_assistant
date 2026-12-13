@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --hubaba-olive: #5C6B4F;
+  --hubaba-olive-dark: #46523C;
+  --hubaba-surface: #FFFFFF;
+  --hubaba-bg: #F8F7F4;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
