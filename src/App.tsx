@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
   BarChart3,
+  Boxes,
   Calculator,
   CheckCircle2,
   LogOut,
@@ -11,6 +12,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import CatalogTab from './components/CatalogTab';
 import { supabase } from './lib/supabase';
 import { calculatePricing } from './lib/pricing';
 import { buildVariantSalesRanking } from './lib/salesRanking';
@@ -22,9 +24,10 @@ import type {
   SalesRecord,
 } from './types/database';
 
-type ActiveTab = 'overview' | 'pricing' | 'ranking' | 'labels' | 'ai';
+type ActiveTab = 'overview' | 'catalog' | 'pricing' | 'ranking' | 'labels' | 'ai';
 
 export default function App() {
+  const [userId, setUserId] = useState<string | null>(null);
   const [sessionEmail, setSessionEmail] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authEmail, setAuthEmail] = useState('');
@@ -67,6 +70,7 @@ export default function App() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       const sess = data.session;
+      setUserId(sess?.user?.id ?? null);
       setSessionEmail(sess?.user?.email ?? null);
       setAccessToken(sess?.access_token ?? null);
       if (sess?.user?.id) {
@@ -75,6 +79,7 @@ export default function App() {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, sess) => {
+      setUserId(sess?.user?.id ?? null);
       setSessionEmail(sess?.user?.email ?? null);
       setAccessToken(sess?.access_token ?? null);
       if (sess?.user?.id) {
@@ -93,12 +98,26 @@ export default function App() {
     };
   }, []);
 
-  async function loadWorkspace(userId: string) {
-    const { data: prof } = await supabase
+  async function loadWorkspace(currentUserId: string) {
+    let { data: prof } = await supabase
       .from('profiles')
       .select('*')
-      .eq('user_id', userId)
+      .eq('user_id', currentUserId)
       .maybeSingle();
+
+    // Buat profil default otomatis jika belum ada agar katalog bisa langsung dipakai
+    if (!prof) {
+      const { data: insertedProf } = await supabase
+        .from('profiles')
+        .insert({
+          user_id: currentUserId,
+          brand_name: 'Hubaba Hijab Collection',
+          shop_name: 'hubaba.id',
+        })
+        .select('*')
+        .single();
+      prof = insertedProf;
+    }
 
     if (prof) {
       setProfile(prof as BusinessProfile);
@@ -116,8 +135,11 @@ export default function App() {
         const { data: vars } = await supabase
           .from('product_variants')
           .select('*')
-          .in('product_id', prodIds);
+          .in('product_id', prodIds)
+          .order('created_at', { ascending: true });
         setVariants((vars ?? []) as ProductVariant[]);
+      } else {
+        setVariants([]);
       }
 
       const { data: salesRows } = await supabase
@@ -239,8 +261,8 @@ export default function App() {
         setConversationId(data.conversationId ?? null);
         setAiReply(data.reply ?? '');
         setAiPrompt('');
-        if (profile?.user_id) {
-          void loadWorkspace(profile.user_id);
+        if (userId) {
+          void loadWorkspace(userId);
         }
       }
     } catch {
@@ -260,8 +282,8 @@ export default function App() {
       },
       body: JSON.stringify({ approvalId, decision }),
     });
-    if (resp.ok && profile?.user_id) {
-      void loadWorkspace(profile.user_id);
+    if (resp.ok && userId) {
+      void loadWorkspace(userId);
     }
   }
 
@@ -328,6 +350,7 @@ export default function App() {
           <nav className="flex flex-wrap items-center gap-1.5 text-xs">
             {[
               { id: 'overview', label: 'Ringkasan', icon: Package },
+              { id: 'catalog', label: 'Katalog', icon: Boxes },
               { id: 'pricing', label: 'Kalkulator Margin', icon: Calculator },
               { id: 'ranking', label: 'Ranking Terlaris', icon: BarChart3 },
               { id: 'labels', label: 'Label QR', icon: Printer },
@@ -363,20 +386,71 @@ export default function App() {
 
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
         {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white border border-stone-200 rounded-xl p-4">
-              <p className="text-xs text-stone-500">Total Produk</p>
-              <p className="text-2xl font-bold mt-1">{products.length}</p>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="bg-white border border-stone-200 rounded-xl p-4">
+                <p className="text-xs text-stone-500">Total Produk</p>
+                <p className="text-2xl font-bold mt-1">{products.length}</p>
+              </div>
+              <div className="bg-white border border-stone-200 rounded-xl p-4">
+                <p className="text-xs text-stone-500">Total Variasi / Warna</p>
+                <p className="text-2xl font-bold mt-1">{variants.length}</p>
+              </div>
+              <div className="bg-white border border-stone-200 rounded-xl p-4">
+                <p className="text-xs text-stone-500">Total Stok Tersedia</p>
+                <p className="text-2xl font-bold mt-1">
+                  {variants.reduce((sum, v) => sum + v.stock, 0)} pcs
+                </p>
+              </div>
+              <div className="bg-white border border-stone-200 rounded-xl p-4">
+                <p className="text-xs text-stone-500">Catatan Penjualan</p>
+                <p className="text-2xl font-bold mt-1">{sales.length}</p>
+              </div>
             </div>
-            <div className="bg-white border border-stone-200 rounded-xl p-4">
-              <p className="text-xs text-stone-500">Total Variasi / Warna</p>
-              <p className="text-2xl font-bold mt-1">{variants.length}</p>
-            </div>
-            <div className="bg-white border border-stone-200 rounded-xl p-4">
-              <p className="text-xs text-stone-500">Catatan Penjualan Tercatat</p>
-              <p className="text-2xl font-bold mt-1">{sales.length}</p>
+
+            <div className="bg-white border border-stone-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-base">Mulai Kelola Katalog Hijab</h2>
+                <p className="text-xs text-stone-600 mt-0.5">
+                  Tambahkan produk Paris Jepang, variasi warna, stok, lalu kirim langsung ke Kalkulator Margin atau Label QR.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('catalog')}
+                className="rounded-lg bg-[#5C6B4F] hover:bg-[#46523C] text-white px-4 py-2 text-xs font-medium"
+              >
+                Buka Tab Katalog
+              </button>
             </div>
           </div>
+        )}
+
+        {activeTab === 'catalog' && (
+          <CatalogTab
+            profile={profile}
+            products={products}
+            variants={variants}
+            onRefresh={async () => {
+              if (userId) await loadWorkspace(userId);
+            }}
+            onSendToPricing={(product) => {
+              setBaseCost(product.base_cost);
+              setSewingCost(product.sewing_cost);
+              setLabelCost(product.label_cost);
+              setPackagingCost(product.packaging_cost);
+              setOtherCost(product.other_cost);
+              if (product.base_price > 0) {
+                setSellingPrice(product.base_price);
+              }
+              setActiveTab('pricing');
+            }}
+            onSendToLabel={(skuValue, labelText) => {
+              setSelectedSku(skuValue);
+              setSelectedLabelText(labelText);
+              setActiveTab('labels');
+            }}
+          />
         )}
 
         {activeTab === 'pricing' && (
@@ -464,7 +538,7 @@ export default function App() {
             <h2 className="font-semibold text-base mb-4">Ranking Penjualan Variasi (Terlaris ke Terlambat)</h2>
             {rankedVariants.length === 0 ? (
               <p className="text-sm text-stone-500">
-                Belum ada data variasi/penjualan yang masuk. Tambahkan data di Supabase atau form variasi untuk melihat peringkat.
+                Belum ada data variasi/penjualan yang masuk. Tambahkan variasi di tab Katalog untuk melihat daftar peringkat.
               </p>
             ) : (
               <div className="overflow-x-auto">
